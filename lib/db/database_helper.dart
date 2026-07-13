@@ -25,7 +25,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2, // bump: добавлены is_deleted, deleted_at
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE products (
@@ -34,14 +34,23 @@ class DatabaseHelper {
             barcode TEXT,
             date_added INTEGER NOT NULL,
             expiry_date INTEGER NOT NULL,
-            notification_id INTEGER
+            notification_id INTEGER,
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            deleted_at INTEGER
           )
         ''');
 
-        // Индекс для быстрой сортировки по сроку годности
         await db.execute('''
           CREATE INDEX idx_products_expiry ON products (expiry_date)
         ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE products ADD COLUMN deleted_at INTEGER');
+        }
       },
     );
   }
@@ -54,23 +63,34 @@ class DatabaseHelper {
     return await db.insert('products', product.toMap());
   }
 
-  /// Получить все продукты, отсортированные по сроку годности
-  /// (от ближайшего к дальнему).
-  Future<List<Product>> getAllProducts() async {
+  /// Получить активные продукты (не в корзине), отсортированные по сроку.
+  Future<List<Product>> getActiveProducts() async {
     final db = await database;
     final maps = await db.query(
       'products',
+      where: 'is_deleted = 0',
       orderBy: 'expiry_date ASC',
     );
     return maps.map((map) => Product.fromMap(map)).toList();
   }
 
-  /// Найти продукт по штрих-коду.
+  /// Получить удалённые продукты (корзина), отсортированные по дате удаления.
+  Future<List<Product>> getDeletedProducts() async {
+    final db = await database;
+    final maps = await db.query(
+      'products',
+      where: 'is_deleted = 1',
+      orderBy: 'deleted_at DESC',
+    );
+    return maps.map((map) => Product.fromMap(map)).toList();
+  }
+
+  /// Найти продукт по штрих-коду (только активные).
   Future<Product?> getProductByBarcode(String barcode) async {
     final db = await database;
     final maps = await db.query(
       'products',
-      where: 'barcode = ?',
+      where: 'barcode = ? AND is_deleted = 0',
       whereArgs: [barcode],
       limit: 1,
     );
@@ -78,7 +98,7 @@ class DatabaseHelper {
     return Product.fromMap(maps.first);
   }
 
-  /// Обновить продукт (например, после планирования уведомления).
+  /// Обновить продукт.
   Future<int> updateProduct(Product product) async {
     final db = await database;
     return await db.update(
@@ -89,7 +109,35 @@ class DatabaseHelper {
     );
   }
 
-  /// Удалить продукт по id.
+  /// Мягкое удаление — помечает is_deleted = 1.
+  Future<int> softDeleteProduct(int id) async {
+    final db = await database;
+    return await db.update(
+      'products',
+      {
+        'is_deleted': 1,
+        'deleted_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Восстановить из корзины — is_deleted = 0.
+  Future<int> restoreProduct(int id) async {
+    final db = await database;
+    return await db.update(
+      'products',
+      {
+        'is_deleted': 0,
+        'deleted_at': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Полное удаление продукта из БД.
   Future<int> deleteProduct(int id) async {
     final db = await database;
     return await db.delete(
@@ -99,13 +147,22 @@ class DatabaseHelper {
     );
   }
 
+  /// Очистить корзину — удалить все записи с is_deleted = 1.
+  Future<int> clearTrash() async {
+    final db = await database;
+    return await db.delete(
+      'products',
+      where: 'is_deleted = 1',
+    );
+  }
+
   /// Удалить все продукты (для тестов).
   Future<void> deleteAll() async {
     final db = await database;
     await db.delete('products');
   }
 
-  /// Закрыть БД (вызывать при завершении приложения).
+  /// Закрыть БД.
   Future<void> close() async {
     final db = await database;
     await db.close();

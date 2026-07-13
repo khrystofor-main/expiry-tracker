@@ -7,6 +7,8 @@ class Product {
   final DateTime dateAdded;
   final DateTime expiryDate;
   final int? notificationId; // ID запланированного уведомления (Android)
+  final bool isDeleted; // Маркер мягкого удаления (корзина)
+  final DateTime? deletedAt; // Когда был удалён (для сортировки в корзине)
 
   Product({
     this.id,
@@ -15,6 +17,8 @@ class Product {
     required this.dateAdded,
     required this.expiryDate,
     this.notificationId,
+    this.isDeleted = false,
+    this.deletedAt,
   });
 
   /// Количество дней до истечения срока годности.
@@ -27,10 +31,7 @@ class Product {
     return expiry.difference(today).inDays;
   }
 
-  /// Статус срока годности:
-  /// - [ExpiryStatus.fresh] — зелёный: больше 3 дней
-  /// - [ExpiryStatus.expiringSoon] — жёлтый: 1–3 дня
-  /// - [ExpiryStatus.expired] — красный: истёк или сегодня
+  /// Статус срока годности.
   ExpiryStatus get expiryStatus {
     if (daysUntilExpiry <= 0) return ExpiryStatus.expired;
     if (daysUntilExpiry <= 3) return ExpiryStatus.expiringSoon;
@@ -47,6 +48,10 @@ class Product {
       expiryDate:
           DateTime.fromMillisecondsSinceEpoch(map['expiry_date'] as int),
       notificationId: map['notification_id'] as int?,
+      isDeleted: (map['is_deleted'] as int?) == 1,
+      deletedAt: map['deleted_at'] != null
+          ? DateTime.fromMillisecondsSinceEpoch(map['deleted_at'] as int)
+          : null,
     );
   }
 
@@ -59,6 +64,8 @@ class Product {
       'date_added': dateAdded.millisecondsSinceEpoch,
       'expiry_date': expiryDate.millisecondsSinceEpoch,
       'notification_id': notificationId,
+      'is_deleted': isDeleted ? 1 : 0,
+      'deleted_at': deletedAt?.millisecondsSinceEpoch,
     };
   }
 
@@ -70,6 +77,8 @@ class Product {
     DateTime? dateAdded,
     DateTime? expiryDate,
     int? notificationId,
+    bool? isDeleted,
+    DateTime? deletedAt,
     bool clearNotificationId = false,
   }) {
     return Product(
@@ -80,12 +89,15 @@ class Product {
       expiryDate: expiryDate ?? this.expiryDate,
       notificationId:
           clearNotificationId ? null : notificationId ?? this.notificationId,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
     );
   }
 
   @override
   String toString() =>
-      'Product(id: $id, name: $name, expiry: $expiryDate, status: $expiryStatus)';
+      'Product(id: $id, name: $name, expiry: $expiryDate, '
+      'deleted: $isDeleted, status: $expiryStatus)';
 
   @override
   bool operator ==(Object other) =>
@@ -95,11 +107,11 @@ class Product {
           id == other.id &&
           name == other.name &&
           barcode == other.barcode &&
-          dateAdded == other.dateAdded &&
-          expiryDate == other.expiryDate;
+          isDeleted == other.isDeleted;
 
   @override
-  int get hashCode => Object.hash(id, name, barcode, dateAdded, expiryDate);
+  int get hashCode =>
+      Object.hash(id, name, barcode, dateAdded, expiryDate, isDeleted);
 }
 
 /// Статус срока годности продукта.

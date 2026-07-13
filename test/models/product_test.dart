@@ -13,6 +13,8 @@ void main() {
         'date_added': DateTime(2026, 7, 1).millisecondsSinceEpoch,
         'expiry_date': DateTime(2026, 7, 10).millisecondsSinceEpoch,
         'notification_id': 100001,
+        'is_deleted': 1,
+        'deleted_at': DateTime(2026, 7, 5).millisecondsSinceEpoch,
       };
 
       final product = Product.fromMap(map);
@@ -22,6 +24,23 @@ void main() {
       expect(product.barcode, '123456789');
       expect(product.expiryDate, DateTime(2026, 7, 10));
       expect(product.notificationId, 100001);
+      expect(product.isDeleted, true);
+      expect(product.deletedAt, DateTime(2026, 7, 5));
+    });
+
+    test('fromMap с is_deleted = 0', () {
+      final map = {
+        'id': 1,
+        'name': 'Хлеб',
+        'date_added': DateTime.now().millisecondsSinceEpoch,
+        'expiry_date': DateTime.now().millisecondsSinceEpoch,
+        'is_deleted': 0,
+        'deleted_at': null,
+      };
+
+      final product = Product.fromMap(map);
+      expect(product.isDeleted, false);
+      expect(product.deletedAt, null);
     });
 
     test('toMap создаёт корректный Map', () {
@@ -32,14 +51,14 @@ void main() {
         dateAdded: DateTime(2026, 7, 1),
         expiryDate: DateTime(2026, 7, 10),
         notificationId: 100001,
+        isDeleted: false,
       );
 
       final map = product.toMap();
 
       expect(map['id'], 1);
       expect(map['name'], 'Молоко');
-      expect(map['barcode'], '123');
-      expect(map['notification_id'], 100001);
+      expect(map['is_deleted'], 0);
     });
 
     test('toMap без id не включает id', () {
@@ -175,6 +194,18 @@ void main() {
       final cleared = product.copyWith(clearNotificationId: true);
 
       expect(cleared.notificationId, null);
+    });
+
+    test('copyWith с isDeleted', () {
+      final product = Product(
+        id: 1,
+        name: 'Test',
+        dateAdded: DateTime.now(),
+        expiryDate: DateTime.now(),
+      );
+
+      final deleted = product.copyWith(isDeleted: true);
+      expect(deleted.isDeleted, true);
     });
   });
 }

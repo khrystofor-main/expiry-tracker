@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 import '../providers/product_provider.dart';
 import '../models/product.dart';
 import '../widgets/product_card.dart';
 import 'add_product_screen.dart';
 
-/// Главный экран — список продуктов с FAB.
+/// Главный экран — список продуктов + скрытая корзина.
 ///
 /// Сортировка: от ближайшего срока годности к дальнему.
 /// Пустое состояние: понятная подсказка пользователю.
+/// Корзина: скрываемый список удалённых продуктов (как Google Tasks).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -20,7 +22,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // Загружаем продукты при первом показе
     Future.microtask(() {
       context.read<ProductProvider>().loadProducts();
     });
@@ -35,7 +36,20 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Сроки годности'),
         centerTitle: false,
         actions: [
-          // Кнопка настроек (интервал напоминаний)
+          // Кнопка очистки корзины (показывается если есть удалённые)
+          Consumer<ProductProvider>(
+            builder: (_, provider, __) {
+              if (provider.deletedProducts.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return IconButton(
+                icon: const Icon(Icons.delete_sweep_outlined),
+                tooltip: 'Очистить корзину',
+                onPressed: () => _showClearTrashDialog(context),
+              );
+            },
+          ),
+          // Настройки
           IconButton(
             icon: const Icon(Icons.tune),
             tooltip: 'Настройки',
@@ -49,23 +63,19 @@ class _HomeScreenState extends State<HomeScreen> {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (provider.products.isEmpty) {
+          if (provider.activeProducts.isEmpty &&
+              provider.deletedProducts.isEmpty) {
             return _buildEmptyState(theme);
           }
 
-          return _buildProductList(provider);
+          return _buildList(provider, theme);
         },
-      ),
-      // FAB: добавление продукта
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddOptions(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Добавить'),
       ),
     );
   }
 
-  /// Пустое состояние — когда список продуктов пуст.
+  // ─── Пустое состояние ──────────────────────────────────────────
+
   Widget _buildEmptyState(ThemeData theme) {
     return Center(
       child: Padding(
@@ -105,48 +115,209 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Список продуктов с поддержкой свайпа для удаления.
-  Widget _buildProductList(ProductProvider provider) {
+  // ─── Список ─────────────────────────────────────────────────────
+
+  Widget _buildList(ProductProvider provider, ThemeData theme) {
     return RefreshIndicator(
       onRefresh: provider.loadProducts,
-      child: ListView.builder(
-        padding: const EdgeInsets.only(top: 8, bottom: 96),
-        itemCount: provider.products.length,
-        itemBuilder: (context, index) {
-          final product = provider.products[index];
-          return ProductCard(
-            product: product,
-            onDelete: () => _deleteProduct(provider, product),
-          );
-        },
+      child: ListView(
+        padding: const EdgeInsets.only(top: 8, bottom: 32),
+        children: [
+          // Активные продукты
+          ...provider.activeProducts.map(
+            (product) => ProductCard(
+              product: product,
+              onDelete: () => provider.moveToTrash(product.id!),
+            ),
+          ),
+
+          // Карточка «Добавить» (всегда внизу списка)
+          _buildAddCard(theme),
+
+          // Корзина (если есть удалённые)
+          if (provider.deletedProducts.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _buildTrashSection(provider, theme),
+          ],
+        ],
       ),
     );
   }
 
-  /// Удаление продукта с undo-возможностью через Snackbar.
-  void _deleteProduct(ProductProvider provider, Product product) {
-    // Сохраняем копию для возможного восстановления
-    final deletedProduct = product;
+  // ─── Карточка «Добавить» ────────────────────────────────────────
 
-    provider.deleteProduct(product.id!);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('«${deletedProduct.name}» удалён'),
-        action: SnackBarAction(
-          label: 'Отмена',
-          onPressed: () {
-            // Восстанавливаем продукт
-            provider.addProduct(deletedProduct.copyWith(id: null));
-          },
+  Widget _buildAddCard(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: InkWell(
+        onTap: () => _showAddOptions(context),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 72,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: theme.colorScheme.outlineVariant.withOpacity(0.4),
+              style: BorderStyle.solid,
+            ),
+            // Прозрачный фон — как у пустой карточки
+            color: theme.colorScheme.surfaceContainerHighest.withOpacity(0.3),
+          ),
+          child: Center(
+            child: Icon(
+              Icons.add,
+              size: 28,
+              color: theme.colorScheme.primary.withOpacity(0.6),
+            ),
+          ),
         ),
-        duration: const Duration(seconds: 5),
-        behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  /// Диалог выбора способа добавления: сканировать или вручную.
+  // ─── Корзина ────────────────────────────────────────────────────
+
+  Widget _buildTrashSection(ProductProvider provider, ThemeData theme) {
+    final dateFormat = DateFormat('dd.MM.yyyy');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Заголовок корзины (тап для раскрытия/скрытия)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: InkWell(
+            onTap: provider.toggleTrash,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    provider.showTrash
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                    size: 20,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Корзина',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${provider.deletedProducts.length}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  // Кнопка очистки всей корзины
+                  TextButton.icon(
+                    onPressed: () => _showClearTrashDialog(context),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Очистить'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Список удалённых (если раскрыт)
+        if (provider.showTrash)
+          ...provider.deletedProducts.map(
+            (product) => Dismissible(
+              key: Key('deleted_${product.id}'),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 24),
+                color: Colors.red.shade400,
+                child:
+                    const Icon(Icons.delete_forever, color: Colors.white),
+              ),
+              confirmDismiss: (_) async {
+                return await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Удалить навсегда?'),
+                    content: Text(
+                        '«${product.name}» будет удалён без возможности восстановления.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Отмена'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: TextButton.styleFrom(
+                            foregroundColor: Colors.red),
+                        child: const Text('Удалить'),
+                      ),
+                    ],
+                  ),
+                ) ??
+                    false;
+              },
+              onDismissed: (_) => provider.permanentlyDelete(product.id!),
+              child: Card(
+                margin:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                elevation: 0,
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withOpacity(0.4),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withOpacity(0.2),
+                  ),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.delete_outline,
+                      size: 20, color: Colors.grey),
+                  title: Text(
+                    product.name,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      decoration: TextDecoration.lineThrough,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Удалён ${dateFormat.format(product.deletedAt!)}',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.restore_from_trash_outlined,
+                        size: 20),
+                    tooltip: 'Восстановить',
+                    onPressed: () => provider.restoreProduct(product.id!),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ─── Диалоги ────────────────────────────────────────────────────
+
   void _showAddOptions(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -159,7 +330,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Ручка для свайпа
               Container(
                 width: 40,
                 height: 4,
@@ -186,9 +356,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const AddProductScreen(
-                        scanMode: true,
-                      ),
+                      builder: (_) =>
+                          const AddProductScreen(scanMode: true),
                     ),
                   );
                 },
@@ -202,9 +371,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const AddProductScreen(
-                        scanMode: false,
-                      ),
+                      builder: (_) =>
+                          const AddProductScreen(scanMode: false),
                     ),
                   );
                 },
@@ -217,7 +385,32 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Диалог настроек: интервал напоминания.
+  void _showClearTrashDialog(BuildContext context) {
+    final provider = context.read<ProductProvider>();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Очистить корзину?'),
+        content: Text(
+            'Все ${provider.deletedProducts.length} продуктов будут удалены навсегда.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () {
+              provider.clearTrash();
+              Navigator.pop(ctx);
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Очистить'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showSettingsDialog(BuildContext context) {
     final provider = context.read<ProductProvider>();
 
@@ -231,7 +424,6 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const Text('Напоминать за N дней до истечения срока:'),
             const SizedBox(height: 12),
-            // Простой выбор из предустановленных значений
             Wrap(
               spacing: 8,
               children: [1, 2, 3, 5, 7].map((days) {

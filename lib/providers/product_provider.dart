@@ -6,102 +6,154 @@ import '../services/notification_service.dart';
 /// Provider для управления списком продуктов.
 ///
 /// Отвечает за:
-/// - загрузку продуктов из БД
-/// - добавление / удаление
+/// - загрузку продуктов из БД (активные и удалённые)
+/// - добавление / мягкое удаление / восстановление / полное удаление
 /// - планирование / отмену уведомлений
 /// - сортировку (от ближайшего срока к дальнему)
 class ProductProvider extends ChangeNotifier {
   final DatabaseHelper _db = DatabaseHelper();
   final NotificationService _notifications = NotificationService();
 
-  List<Product> _products = [];
+  List<Product> _activeProducts = [];
+  List<Product> _deletedProducts = [];
   bool _isLoading = false;
+  bool _showTrash = false; // раскрыта ли корзина
 
-  List<Product> get products => _products;
+  List<Product> get activeProducts => _activeProducts;
+  List<Product> get deletedProducts => _deletedProducts;
   bool get isLoading => _isLoading;
+  bool get showTrash => _showTrash;
+
+  /// Текущий интервал напоминания (дни).
+  int get reminderDays => _notifications.reminderDaysBefore;
+
+  // ─── Загрузка ─────────────────────────────────────────────────
 
   /// Загрузить все продукты из БД.
   Future<void> loadProducts() async {
     _isLoading = true;
     notifyListeners();
 
-    _products = await _db.getAllProducts();
+    _activeProducts = await _db.getActiveProducts();
+    _deletedProducts = await _db.getDeletedProducts();
 
     _isLoading = false;
     notifyListeners();
   }
 
+  // ─── Добавление ─────────────────────────────────────────────────
+
   /// Добавить продукт и запланировать для него уведомление.
-  ///
-  /// Возвращает созданный Product с присвоенным id.
   Future<Product> addProduct(Product product) async {
-    // 1. Сохраняем в БД
     final id = await _db.insertProduct(product);
     final saved = product.copyWith(id: id);
 
-    // 2. Планируем уведомление
     final notificationId = await _notifications.scheduleNotification(saved);
-
-    // 3. Обновляем запись с notificationId
     final updated = saved.copyWith(notificationId: notificationId);
     await _db.updateProduct(updated);
 
-    // 4. Обновляем список
-    _products.add(updated);
-    _products.sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+    _activeProducts.add(updated);
+    _activeProducts.sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
     notifyListeners();
 
     return updated;
   }
 
-  /// Удалить продукт и отменить его уведомление.
-  Future<void> deleteProduct(int id) async {
-    // Найти продукт перед удалением (нужен notificationId)
-    final product = _products.firstWhere((p) => p.id == id);
+  // ─── Удаление (мягкое) ─────────────────────────────────────────
+
+  /// Переместить продукт в корзину.
+  Future<void> moveToTrash(int id) async {
+    final product = _activeProducts.firstWhere((p) => p.id == id);
 
     // Отменить уведомление
     if (product.notificationId != null) {
       await _notifications.cancelNotification(product.notificationId!);
     }
 
-    // Удалить из БД
-    await _db.deleteProduct(id);
+    await _db.softDeleteProduct(id);
 
-    // Удалить из списка
-    _products.removeWhere((p) => p.id == id);
+    // Перемещаем из активных в удалённые
+    _activeProducts.removeWhere((p) => p.id == id);
+    final deleted = product.copyWith(
+      isDeleted: true,
+      deletedAt: DateTime.now(),
+      notificationId: null,
+    );
+    _deletedProducts.insert(0, deleted);
     notifyListeners();
   }
 
-  /// Перепланировать все уведомления (вызывается при старте приложения
-  /// и после изменения интервала напоминаний в настройках).
+  // ─── Восстановление ────────────────────────────────────────────
+
+  /// Восстановить продукт из корзины.
+  Future<void> restoreProduct(int id) async {
+    final product = _deletedProducts.firstWhere((p) => p.id == id);
+
+    await _db.restoreProduct(id);
+
+    // Планируем уведомление заново
+    final restored = product.copyWith(
+      isDeleted: false,
+      deletedAt: null,
+    );
+    final notificationId =
+        await _notifications.scheduleNotification(restored);
+    final withNotification = restored.copyWith(
+      notificationId: notificationId,
+    );
+    await _db.updateProduct(withNotification);
+
+    _deletedProducts.removeWhere((p) => p.id == id);
+    _activeProducts.add(withNotification);
+    _activeProducts.sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+    notifyListeners();
+  }
+
+  // ─── Полное удаление ───────────────────────────────────────────
+
+  /// Навсегда удалить продукт из БД.
+  Future<void> permanentlyDelete(int id) async {
+    await _db.deleteProduct(id);
+    _deletedProducts.removeWhere((p) => p.id == id);
+    notifyListeners();
+  }
+
+  // ─── Очистка корзины ───────────────────────────────────────────
+
+  /// Удалить все продукты из корзины.
+  Future<void> clearTrash() async {
+    await _db.clearTrash();
+    _deletedProducts.clear();
+    notifyListeners();
+  }
+
+  // ─── Корзина ────────────────────────────────────────────────────
+
+  /// Переключить видимость корзины.
+  void toggleTrash() {
+    _showTrash = !_showTrash;
+    notifyListeners();
+  }
+
+  // ─── Уведомления ────────────────────────────────────────────────
+
+  /// Изменить интервал напоминания.
+  Future<void> setReminderDays(int days) async {
+    _notifications.reminderDaysBefore = days;
+    await rescheduleAllNotifications();
+  }
+
+  /// Перепланировать все уведомления.
   Future<void> rescheduleAllNotifications() async {
     await _notifications.cancelAll();
 
-    for (final product in _products) {
+    for (final product in _activeProducts) {
       final notificationId =
           await _notifications.scheduleNotification(product);
       final updated = product.copyWith(notificationId: notificationId);
       await _db.updateProduct(updated);
     }
 
-    // Перезагружаем список с обновлёнными notificationId
     await loadProducts();
   }
-
-  /// Изменить интервал напоминания (дни до срока).
-  Future<void> setReminderDays(int days) async {
-    _notifications.reminderDaysBefore = days;
-    await rescheduleAllNotifications();
-  }
-
-  /// Сколько продуктов с истекающим сроком.
-  int get expiringSoonCount =>
-      _products.where((p) => p.expiryStatus == ExpiryStatus.expiringSoon).length;
-
-  /// Сколько просроченных продуктов.
-  int get expiredCount =>
-      _products.where((p) => p.expiryStatus == ExpiryStatus.expired).length;
-
-  /// Текущий интервал напоминания (дни).
-  int get reminderDays => _notifications.reminderDaysBefore;
 }
