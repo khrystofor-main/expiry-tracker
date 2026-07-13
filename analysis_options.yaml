@@ -1,0 +1,22 @@
+# Этот файл содержит правила статического анализа Dart.
+# Настройки адаптированы под пакет flutter_lints.
+
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Рекомендуемые правила
+    - prefer_const_constructors
+    - prefer_const_declarations
+    - avoid_print
+    - prefer_single_quotes
+    - sort_child_properties_last
+    - use_key_in_widget_constructors
+
+analyzer:
+  errors:
+    # Допускаем использование print в debug-режиме
+    avoid_print: warning
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
