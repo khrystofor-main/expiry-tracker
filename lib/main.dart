@@ -31,59 +31,90 @@ class ExpiryTrackerApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Expiry Tracker',
         debugShowCheckedModeBanner: false,
-        theme: _buildDarkTheme(),
-        themeMode: ThemeMode.dark, // Всегда тёмная
+        theme: _buildGrayTheme(),
+        themeMode: ThemeMode.dark, // Тёмный режим — но серый, не чёрный
         home: const HomeScreen(),
       ),
     );
   }
 
-  ThemeData _buildDarkTheme() {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF66BB6A),
-      brightness: Brightness.dark,
+  /// Серая тема: фон #1A1A1E, карточки #242428, акцент только на полосках.
+  ThemeData _buildGrayTheme() {
+    const surface = Color(0xFF1A1A1E);
+    const card = Color(0xFF242428);
+    const cardBorder = Color(0xFF2E2E33);
+
+    final colorScheme = ColorScheme.dark(
+      surface: surface,
+      primary: const Color(0xFF9E9E9E), // Серый primary — для кнопок, иконок
+      onPrimary: Colors.white,
+      secondary: const Color(0xFF757575),
+      onSurface: const Color(0xFFEEEEEE),
+      onSurfaceVariant: const Color(0xFF999999),
+      outline: cardBorder,
+      outlineVariant: cardBorder,
+      surfaceContainerHighest: const Color(0xFF2A2A2F),
+      error: const Color(0xFFCF6679),
     );
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFF0D0D0D),
-      appBarTheme: AppBarTheme(
+      scaffoldBackgroundColor: surface,
+      appBarTheme: const AppBarTheme(
         centerTitle: false,
         elevation: 0,
         scrolledUnderElevation: 1,
-        backgroundColor: const Color(0xFF0D0D0D),
-        foregroundColor: colorScheme.onSurface,
+        backgroundColor: surface,
+        foregroundColor: Color(0xFFEEEEEE),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: const Color(0xFF1A1A1A),
+        color: card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: cardBorder, width: 0.5),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        backgroundColor: card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
         ),
       ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: const Color(0xFF1E1E1E),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: Color(0xFF222226),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
       ),
-      bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: const Color(0xFF1E1E1E),
-        shape: const RoundedRectangleBorder(
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFF222226),
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: colorScheme.primary,
-          foregroundColor: colorScheme.onPrimary,
+          backgroundColor: const Color(0xFF3A3A40),
+          foregroundColor: Colors.white,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF2A2A2F),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: cardBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: cardBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFF555555)),
         ),
       ),
     );

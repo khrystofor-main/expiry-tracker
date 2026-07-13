@@ -57,9 +57,32 @@ class ProductProvider extends ChangeNotifier {
     notifyListeners();
 
     return updated;
-  }
+      }
 
-  // ─── Удаление (мягкое) ─────────────────────────────────────────
+      /// Обновить существующий продукт (название, срок годности).
+      /// Перепланирует уведомление, если изменился срок.
+      Future<void> updateProduct(Product updated) async {
+        final old = _activeProducts.firstWhere((p) => p.id == updated.id);
+
+        // Отменить старое уведомление
+        if (old.notificationId != null) {
+          await _notifications.cancelNotification(old.notificationId!);
+        }
+
+        // Запланировать новое
+        final newNotifId = await _notifications.scheduleNotification(updated);
+        final withNotif = updated.copyWith(notificationId: newNotifId);
+
+        await _db.updateProduct(withNotif);
+
+        // Обновить в списке
+        final idx = _activeProducts.indexWhere((p) => p.id == updated.id);
+        _activeProducts[idx] = withNotif;
+        _activeProducts.sort((a, b) => a.expiryDate.compareTo(b.expiryDate));
+        notifyListeners();
+      }
+
+      // ─── Удаление (мягкое) ─────────────────────────────────────────
 
   /// Переместить продукт в корзину.
   Future<void> moveToTrash(int id) async {

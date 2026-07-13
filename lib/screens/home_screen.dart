@@ -6,11 +6,6 @@ import '../models/product.dart';
 import '../widgets/product_card.dart';
 import 'add_product_screen.dart';
 
-/// Главный экран — список продуктов + скрытая корзина.
-///
-/// Сортировка: от ближайшего срока годности к дальнему.
-/// Пустое состояние: понятная подсказка пользователю.
-/// Корзина: скрываемый список удалённых продуктов (как Google Tasks).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -36,7 +31,6 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Сроки годности'),
         centerTitle: false,
         actions: [
-          // Кнопка очистки корзины (показывается если есть удалённые)
           Consumer<ProductProvider>(
             builder: (_, provider, __) {
               if (provider.deletedProducts.isEmpty) {
@@ -45,15 +39,14 @@ class _HomeScreenState extends State<HomeScreen> {
               return IconButton(
                 icon: const Icon(Icons.delete_sweep_outlined),
                 tooltip: 'Очистить корзину',
-                onPressed: () => _showClearTrashDialog(context),
+                onPressed: () => _showClearTrashDialog(),
               );
             },
           ),
-          // Настройки
           IconButton(
             icon: const Icon(Icons.tune),
             tooltip: 'Настройки',
-            onPressed: () => _showSettingsDialog(context),
+            onPressed: () => _showSettingsDialog(),
           ),
         ],
       ),
@@ -73,8 +66,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-  // ─── Пустое состояние ──────────────────────────────────────────
 
   Widget _buildEmptyState(ThemeData theme) {
     return Center(
@@ -105,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 32),
             FilledButton.icon(
-              onPressed: () => _showAddOptions(context),
+              onPressed: () => _showAddOptions(),
               icon: const Icon(Icons.add),
               label: const Text('Добавить первый продукт'),
             ),
@@ -115,26 +106,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ─── Список ─────────────────────────────────────────────────────
-
   Widget _buildList(ProductProvider provider, ThemeData theme) {
     return RefreshIndicator(
       onRefresh: provider.loadProducts,
       child: ListView(
         padding: const EdgeInsets.only(top: 8, bottom: 32),
         children: [
-          // Активные продукты
           ...provider.activeProducts.map(
             (product) => ProductCard(
               product: product,
               onDelete: () => provider.moveToTrash(product.id!),
+              onTap: () => _showEditDialog(product),
             ),
           ),
 
-          // Карточка «Добавить» (всегда внизу списка)
+          // Карточка «Добавить»
           _buildAddCard(theme),
 
-          // Корзина (если есть удалённые)
           if (provider.deletedProducts.isNotEmpty) ...[
             const SizedBox(height: 16),
             _buildTrashSection(provider, theme),
@@ -144,38 +132,128 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ─── Карточка «Добавить» ────────────────────────────────────────
-
+  /// Серая карточка с плюсом — достаточно контрастная, чтобы быть заметной.
   Widget _buildAddCard(ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: InkWell(
-        onTap: () => _showAddOptions(context),
+        onTap: () => _showAddOptions(),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 72,
+          height: 68,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: theme.colorScheme.outlineVariant.withOpacity(0.4),
-              style: BorderStyle.solid,
+              color: const Color(0xFF3E3E44),
+              width: 1,
             ),
-            // Прозрачный фон — как у пустой карточки
-            color: theme.colorScheme.surfaceContainerHighest.withOpacity(0.3),
+            color: const Color(0xFF2A2A30),
           ),
-          child: Center(
-            child: Icon(
-              Icons.add,
-              size: 28,
-              color: theme.colorScheme.primary.withOpacity(0.6),
-            ),
+          child: const Center(
+            child: Icon(Icons.add, size: 28, color: Color(0xFF777777)),
           ),
         ),
       ),
     );
   }
 
-  // ─── Корзина ────────────────────────────────────────────────────
+  // ─── Редактирование ────────────────────────────────────────────
+
+  void _showEditDialog(Product product) {
+    final nameCtrl = TextEditingController(text: product.name);
+    final theme = Theme.of(context);
+    var expiryDate = product.expiryDate;
+    final dateFormat = DateFormat('dd.MM.yyyy');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Редактировать'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Название',
+                  hintText: 'Например: Молоко',
+                ),
+                autofocus: true,
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: expiryDate,
+                    firstDate:
+                        DateTime.now().subtract(const Duration(days: 365)),
+                    lastDate:
+                        DateTime.now().add(const Duration(days: 365 * 5)),
+                    helpText: 'Срок годности',
+                  );
+                  if (picked != null) {
+                    setDialogState(() => expiryDate = picked);
+                  }
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: theme.colorScheme.outline.withOpacity(0.4)),
+                    color: const Color(0xFF2A2A2F),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today,
+                          size: 18, color: Color(0xFF999999)),
+                      const SizedBox(width: 12),
+                      Text(
+                        dateFormat.format(expiryDate),
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      const Spacer(),
+                      Text(
+                        'Изменить',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+
+                final updated = product.copyWith(
+                  name: name,
+                  expiryDate: expiryDate,
+                );
+                context.read<ProductProvider>().updateProduct(updated);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── Корзина ──────────────────────────────────────────────────
 
   Widget _buildTrashSection(ProductProvider provider, ThemeData theme) {
     final dateFormat = DateFormat('dd.MM.yyyy');
@@ -183,7 +261,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Заголовок корзины (тап для раскрытия/скрытия)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: InkWell(
@@ -201,12 +278,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'Корзина',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
+                  Text('Корзина',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )),
                   const SizedBox(width: 6),
                   Container(
                     padding:
@@ -215,17 +290,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: theme.colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Text(
-                      '${provider.deletedProducts.length}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+                    child: Text('${provider.deletedProducts.length}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        )),
                   ),
                   const Spacer(),
-                  // Кнопка очистки всей корзины
                   TextButton.icon(
-                    onPressed: () => _showClearTrashDialog(context),
+                    onPressed: () => _showClearTrashDialog(),
                     icon: const Icon(Icons.delete_outline, size: 16),
                     label: const Text('Очистить'),
                     style: TextButton.styleFrom(
@@ -238,8 +310,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-
-        // Список удалённых (если раскрыт)
         if (provider.showTrash)
           ...provider.deletedProducts.map(
             (product) => Dismissible(
@@ -254,25 +324,25 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               confirmDismiss: (_) async {
                 return await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Удалить навсегда?'),
-                    content: Text(
-                        '«${product.name}» будет удалён без возможности восстановления.'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Отмена'),
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Удалить навсегда?'),
+                        content: Text(
+                            '«${product.name}» будет удалён без возможности восстановления.'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Отмена'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            style: TextButton.styleFrom(
+                                foregroundColor: Colors.red),
+                            child: const Text('Удалить'),
+                          ),
+                        ],
                       ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        style: TextButton.styleFrom(
-                            foregroundColor: Colors.red),
-                        child: const Text('Удалить'),
-                      ),
-                    ],
-                  ),
-                ) ??
+                    ) ??
                     false;
               },
               onDismissed: (_) => provider.permanentlyDelete(product.id!),
@@ -284,20 +354,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     .withOpacity(0.4),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: theme.colorScheme.outlineVariant.withOpacity(0.2),
-                  ),
                 ),
                 child: ListTile(
                   leading: const Icon(Icons.delete_outline,
                       size: 20, color: Colors.grey),
-                  title: Text(
-                    product.name,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      decoration: TextDecoration.lineThrough,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
+                  title: Text(product.name,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        decoration: TextDecoration.lineThrough,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )),
                   subtitle: Text(
                     'Удалён ${dateFormat.format(product.deletedAt!)}',
                     style: theme.textTheme.labelSmall,
@@ -316,9 +381,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ─── Диалоги ────────────────────────────────────────────────────
+  // ─── Диалоги ──────────────────────────────────────────────────
 
-  void _showAddOptions(BuildContext context) {
+  void _showAddOptions() {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -342,10 +407,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              Text(
-                'Добавить продукт',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              Text('Добавить продукт',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 16),
               ListTile(
                 leading: const Icon(Icons.qr_code_scanner),
@@ -353,13 +416,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 subtitle: const Text('Наведите камеру на штрих-код'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const AddProductScreen(scanMode: true),
-                    ),
-                  );
+                  Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const AddProductScreen(scanMode: true)));
                 },
               ),
               ListTile(
@@ -368,13 +426,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 subtitle: const Text('Укажите название и срок годности'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const AddProductScreen(scanMode: false),
-                    ),
-                  );
+                  Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const AddProductScreen(scanMode: false)));
                 },
               ),
               const SizedBox(height: 8),
@@ -385,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showClearTrashDialog(BuildContext context) {
+  void _showClearTrashDialog() {
     final provider = context.read<ProductProvider>();
     showDialog(
       context: context,
@@ -411,9 +464,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showSettingsDialog(BuildContext context) {
+  void _showSettingsDialog() {
     final provider = context.read<ProductProvider>();
-
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
