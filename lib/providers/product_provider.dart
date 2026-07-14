@@ -24,8 +24,8 @@ class ProductProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get showTrash => _showTrash;
 
-  /// Текущий интервал напоминания (дни).
-  int get reminderDays => _notifications.reminderDaysBefore;
+  /// Текущий интервал напоминания (минуты, тестовый режим).
+  int get reminderMinutes => NotificationService.reminderMinutesBefore;
 
   // ─── Загрузка ─────────────────────────────────────────────────
 
@@ -160,9 +160,10 @@ class ProductProvider extends ChangeNotifier {
 
   // ─── Уведомления ────────────────────────────────────────────────
 
-  /// Изменить интервал напоминания.
-  Future<void> setReminderDays(int days) async {
-    _notifications.reminderDaysBefore = days;
+  /// Изменить интервал напоминания (тестовый: зафиксирован на 5 мин).
+  /// В тестовой ветке этот метод оставлен для совместимости.
+  Future<void> setReminderMinutes(int minutes) async {
+    // В тестовой ветке интервал жёстко зафиксирован — всегда 5 минут.
     await rescheduleAllNotifications();
   }
 

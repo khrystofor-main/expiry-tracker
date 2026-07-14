@@ -5,7 +5,7 @@ import '../models/product.dart';
 
 /// Сервис локальных пуш-уведомлений.
 ///
-/// Планирует уведомления за N дней до истечения срока годности.
+/// *** ТЕСТОВАЯ ВЕТКА: уведомление ровно за 5 минут до срока годности. ***
 /// При удалении продукта — отменяет соответствующее уведомление.
 /// При перезапуске ОС — Android требует перепланирования (см. main.dart).
 class NotificationService {
@@ -16,9 +16,8 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  /// Дефолтное значение: за сколько дней предупреждать.
-  /// Пользователь может изменить через настройки.
-  int reminderDaysBefore = 3;
+  /// За сколько минут до истечения срока предупреждать (тестовый режим).
+  static const int reminderMinutesBefore = 5;
 
   // ─── Инициализация ────────────────────────────────────────────────
 
@@ -79,20 +78,16 @@ class NotificationService {
 
   /// Запланировать уведомление для продукта.
   ///
-  /// Уведомление сработает за [reminderDaysBefore] дней до [product.expiryDate].
+  /// Уведомление сработает за [reminderMinutesBefore] минут до [product.expiryDate].
   /// Возвращает notificationId, который сохраняется в БД.
   Future<int> scheduleNotification(Product product) async {
     final expiryDate = product.expiryDate;
 
-    // Дата уведомления = срок годности минус N дней, в 9:00 утра
-    final notificationDate = DateTime(
-      expiryDate.year,
-      expiryDate.month,
-      expiryDate.day - reminderDaysBefore,
-      9, // 9:00 утра
-    );
+    // Дата уведомления = срок годности минус 5 минут
+    final notificationDate =
+        expiryDate.subtract(Duration(minutes: reminderMinutesBefore));
 
-    // Если дата уже прошла — не планируем
+    // Если время уведомления уже прошло — не планируем
     if (notificationDate.isBefore(DateTime.now())) {
       return -1;
     }

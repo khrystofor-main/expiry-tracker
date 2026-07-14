@@ -163,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final nameCtrl = TextEditingController(text: product.name);
     final theme = Theme.of(context);
     var expiryDate = product.expiryDate;
-    final dateFormat = DateFormat('dd.MM.yyyy');
+    final dateFormat = DateFormat('dd.MM.yyyy, HH:mm');
 
     showDialog(
       context: context,
@@ -184,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 16),
               InkWell(
                 onTap: () async {
-                  final picked = await showDatePicker(
+                  final pickedDate = await showDatePicker(
                     context: ctx,
                     initialDate: expiryDate,
                     firstDate:
@@ -193,9 +193,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         DateTime.now().add(const Duration(days: 365 * 5)),
                     helpText: 'Срок годности',
                   );
-                  if (picked != null) {
-                    setDialogState(() => expiryDate = picked);
-                  }
+                  if (pickedDate == null) return;
+
+                  // После даты — выбор времени
+                  if (!ctx.mounted) return;
+                  final pickedTime = await showTimePicker(
+                    context: ctx,
+                    initialTime: TimeOfDay.fromDateTime(expiryDate),
+                    helpText: 'Время',
+                  );
+
+                  setDialogState(() {
+                    expiryDate = DateTime(
+                      pickedDate.year,
+                      pickedDate.month,
+                      pickedDate.day,
+                      pickedTime?.hour ?? expiryDate.hour,
+                      pickedTime?.minute ?? expiryDate.minute,
+                    );
+                  });
                 },
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
@@ -474,22 +490,21 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Напоминать за N дней до истечения срока:'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [1, 2, 3, 5, 7].map((days) {
-                return ChoiceChip(
-                  label: Text('$days дн.'),
-                  selected: days == provider.reminderDays,
-                  onSelected: (selected) {
-                    if (selected) {
-                      provider.setReminderDays(days);
-                      Navigator.pop(ctx);
-                    }
-                  },
-                );
-              }).toList(),
+            const Text('⏱️ Тестовый режим:'),
+            const SizedBox(height: 8),
+            Text(
+              'Уведомление приходит за ${provider.reminderMinutes} мин. '
+              'до указанного срока годности (с точностью до минуты).',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Чтобы проверить: установите срок годности на сегодня '
+              '+ несколько минут от текущего времени — '
+              'уведомление придёт через заданное время.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF777777)),
             ),
           ],
         ),

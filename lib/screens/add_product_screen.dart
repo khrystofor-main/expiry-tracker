@@ -161,7 +161,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
   // ─── Форма ручного ввода ──────────────────────────────────────────
 
   Widget _buildManualForm(ThemeData theme) {
-    final dateFormat = DateFormat('dd.MM.yyyy');
+    final dateFormat = DateFormat('dd.MM.yyyy, HH:mm');
 
     return Form(
       key: _formKey,
@@ -288,9 +288,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
     );
   }
 
-  /// Выбор даты через DatePicker.
+  /// Выбор даты и времени через DatePicker + TimePicker.
   void _pickDate() async {
-    final picked = await showDatePicker(
+    final pickedDate = await showDatePicker(
       context: context,
       initialDate: _expiryDate,
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
@@ -298,8 +298,37 @@ class _AddProductScreenState extends State<AddProductScreen> {
       helpText: 'Выберите срок годности',
     );
 
-    if (picked != null) {
-      setState(() => _expiryDate = picked);
+    if (pickedDate == null) return;
+
+    // После выбора даты — сразу выбор времени
+    if (!mounted) return;
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_expiryDate),
+      helpText: 'Выберите время',
+    );
+
+    if (pickedTime != null) {
+      setState(() {
+        _expiryDate = DateTime(
+          pickedDate.year,
+          pickedDate.month,
+          pickedDate.day,
+          pickedTime.hour,
+          pickedTime.minute,
+        );
+      });
+    } else {
+      // Если время не выбрано — сохраняем время из предыдущего значения
+      setState(() {
+        _expiryDate = DateTime(
+          pickedDate.year,
+          pickedDate.month,
+          pickedDate.day,
+          _expiryDate.hour,
+          _expiryDate.minute,
+        );
+      });
     }
   }
 
