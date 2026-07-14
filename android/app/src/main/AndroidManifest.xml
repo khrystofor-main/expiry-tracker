@@ -6,6 +6,9 @@
     <!-- Уведомления (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Точные будильники (Android 14+) — нужно для уведомлений по расписанию -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <!-- Интернет для Open Food Facts API -->
     <uses-permission android:name="android.permission.INTERNET" />
 

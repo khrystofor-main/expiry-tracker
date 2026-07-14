@@ -57,7 +57,11 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
       final granted = await android.requestNotificationsPermission();
-      return granted ?? false;
+      if (!(granted ?? false)) return false;
+
+      // Android 14+: запрашиваем разрешение на точные будильники
+      await android.requestExactAlarmsPermission();
+      return true;
     }
 
     final ios = _plugin.resolvePlatformSpecificImplementation<
@@ -124,8 +128,7 @@ class NotificationService {
           presentSound: true,
         ),
       ),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.dateAndTime,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
